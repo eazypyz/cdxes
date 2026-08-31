@@ -252,31 +252,62 @@ def insert_urls(client, df: pd.DataFrame, dedupe_against: pd.DataFrame = None, b
     return inserted, len(df)
 
 
-def delete_by_domain(client, domain: str):
+def delete_by_domain(client, domain: str, batch_size: int = 500):
+    """
+    Menghapus semua baris untuk satu domain secara bertahap (per-batch)
+    agar tidak memicu statement timeout pada domain dengan jumlah baris besar.
+    """
+    total_deleted = 0
+    progress = st.progress(0.0, text="Mengambil daftar ID...")
+
     try:
-        resp = client.table(TABLE_NAME).delete().eq("domain", domain).execute()
-        return len(resp.data or [])
+        # Ambil semua ID milik domain ini terlebih dahulu (select cepat, sudah ada index)
+        id_resp = (
+            client.table(TABLE_NAME)
+            .select("id")
+            .eq("domain", domain)
+            .execute()
+        )
+        ids = [row["id"] for row in (id_resp.data or [])]
     except Exception as e:
+        progress.empty()
+        st.error(f"❌ Gagal mengambil daftar ID untuk domain '{domain}'.\n\n**Detail error:** `{e}`")
+        raise
+
+    if not ids:
+        progress.empty()
+        return 0
+
+    total = len(ids)
+    try:
+        for i in range(0, total, batch_size):
+            batch_ids = ids[i : i + batch_size]
+            client.table(TABLE_NAME).delete().in_("id", batch_ids).execute()
+            total_deleted += len(batch_ids)
+            progress.progress(
+                min(1.0, total_deleted / total),
+                text=f"Menghapus... ({total_deleted}/{total})",
+            )
+    except Exception as e:
+        progress.empty()
         st.error(
             "❌ Gagal menghapus data dari Supabase.\n\n"
             f"**Detail error:** `{e}`\n\n"
-            "Penyebab paling umum:\n"
-            "- **Row Level Security (RLS)** aktif tapi belum ada policy yang "
-            "mengizinkan operasi **DELETE** (policy SELECT/INSERT saja tidak cukup).\n"
-            "- `SUPABASE_KEY` yang dipakai adalah `anon key` yang dibatasi, "
-            "sedangkan policy DELETE hanya mengizinkan role tertentu (mis. `authenticated` "
-            "atau `service_role`).\n\n"
-            "**Perbaikan cepat** — jalankan salah satu di SQL Editor Supabase:\n\n"
+            f"Berhasil menghapus {total_deleted} dari {total} baris sebelum gagal. "
+            "Coba jalankan penghapusan ulang untuk melanjutkan sisa data, "
+            "atau perkecil `batch_size` jika timeout terus terjadi.\n\n"
+            "Jika error masih berupa `statement timeout`, pertimbangkan menaikkan "
+            "batas waktu statement di Supabase:\n\n"
             "```sql\n"
-            "-- Opsi A: nonaktifkan RLS sepenuhnya (testing/development)\n"
-            "ALTER TABLE archive_urls DISABLE ROW LEVEL SECURITY;\n\n"
-            "-- Opsi B: tambahkan policy yang mengizinkan semua operasi untuk anon\n"
-            "DROP POLICY IF EXISTS \"Allow all for anon\" ON archive_urls;\n"
-            "CREATE POLICY \"Allow all for anon\" ON archive_urls\n"
-            "FOR ALL TO anon USING (true) WITH CHECK (true);\n"
-            "```"
+            "ALTER ROLE anon SET statement_timeout = '60s';\n"
+            "ALTER ROLE authenticated SET statement_timeout = '60s';\n"
+            "```\n"
+            "(Lalu restart koneksi/project agar setting baru berlaku.)"
         )
         raise
+
+    progress.empty()
+    return total_deleted
 
 
 # =============================================================================
