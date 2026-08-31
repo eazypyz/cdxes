@@ -229,8 +229,23 @@ def insert_urls(client, df: pd.DataFrame, dedupe_against: pd.DataFrame = None, b
     for i in range(0, len(records), batch_size):
         batch = records[i : i + batch_size]
         if batch:
-            client.table(TABLE_NAME).insert(batch).execute()
-            inserted += len(batch)
+            try:
+                client.table(TABLE_NAME).insert(batch).execute()
+                inserted += len(batch)
+            except Exception as e:
+                progress.empty()
+                st.error(
+                    "❌ Gagal menyimpan ke Supabase.\n\n"
+                    f"**Detail error:** `{e}`\n\n"
+                    "Penyebab paling umum:\n"
+                    "- **Row Level Security (RLS)** aktif di tabel tapi belum ada policy "
+                    "yang mengizinkan insert. Nonaktifkan RLS untuk testing, atau buat "
+                    "policy `FOR ALL TO anon USING (true) WITH CHECK (true)`.\n"
+                    "- Kolom `domain`, `full_url`, atau `extension` bernilai kosong/NULL "
+                    "padahal kolom tersebut `NOT NULL`.\n"
+                    "- `SUPABASE_KEY` yang dipakai salah/expired."
+                )
+                raise
         progress.progress(min(1.0, (i + batch_size) / max(1, len(records))), text="Menyimpan ke Supabase...")
 
     progress.empty()
@@ -238,8 +253,30 @@ def insert_urls(client, df: pd.DataFrame, dedupe_against: pd.DataFrame = None, b
 
 
 def delete_by_domain(client, domain: str):
-    resp = client.table(TABLE_NAME).delete().eq("domain", domain).execute()
-    return len(resp.data or [])
+    try:
+        resp = client.table(TABLE_NAME).delete().eq("domain", domain).execute()
+        return len(resp.data or [])
+    except Exception as e:
+        st.error(
+            "❌ Gagal menghapus data dari Supabase.\n\n"
+            f"**Detail error:** `{e}`\n\n"
+            "Penyebab paling umum:\n"
+            "- **Row Level Security (RLS)** aktif tapi belum ada policy yang "
+            "mengizinkan operasi **DELETE** (policy SELECT/INSERT saja tidak cukup).\n"
+            "- `SUPABASE_KEY` yang dipakai adalah `anon key` yang dibatasi, "
+            "sedangkan policy DELETE hanya mengizinkan role tertentu (mis. `authenticated` "
+            "atau `service_role`).\n\n"
+            "**Perbaikan cepat** — jalankan salah satu di SQL Editor Supabase:\n\n"
+            "```sql\n"
+            "-- Opsi A: nonaktifkan RLS sepenuhnya (testing/development)\n"
+            "ALTER TABLE archive_urls DISABLE ROW LEVEL SECURITY;\n\n"
+            "-- Opsi B: tambahkan policy yang mengizinkan semua operasi untuk anon\n"
+            "DROP POLICY IF EXISTS \"Allow all for anon\" ON archive_urls;\n"
+            "CREATE POLICY \"Allow all for anon\" ON archive_urls\n"
+            "FOR ALL TO anon USING (true) WITH CHECK (true);\n"
+            "```"
+        )
+        raise
 
 
 # =============================================================================
