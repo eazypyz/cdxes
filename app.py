@@ -32,7 +32,7 @@ st.set_page_config(
 TABLE_NAME = "archive_urls"
 
 # Kategori ekstensi yang diakui aplikasi (sesuai spesifikasi)
-KNOWN_CATEGORIES = ["txt", "php", "asp", "pdf", "xls", "ppt", "docs", "json", "html", "js", "css"]
+KNOWN_CATEGORIES = ["txt", "php", "asp", "pdf", "xls", "ppt", "docs", "json", "html", "js", "css", "xml"]
 
 # Peta dari ekstensi file mentah -> kategori yang ditampilkan
 EXTENSION_CATEGORY_MAP = {
@@ -52,6 +52,7 @@ EXTENSION_CATEGORY_MAP = {
     "html": "html",
     "js": "js",
     "css": "css",
+    "xml": "xml",
 }
 
 CATEGORY_COLORS = {
