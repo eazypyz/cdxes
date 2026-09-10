@@ -49,6 +49,9 @@ EXTENSION_CATEGORY_MAP = {
     "doc": "docs",
     "docx": "docs",
     "json": "json",
+    "html": "html",
+    "js": "js",
+    "css": "css",
 }
 
 CATEGORY_COLORS = {
